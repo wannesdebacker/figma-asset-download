@@ -357,3 +357,87 @@ describe("getPageObject pattern validation", () => {
     ).toThrow(/Invalid pattern "\("/);
   });
 });
+
+describe("planFiles / findDuplicateNames", async () => {
+  const { planFiles, findDuplicateNames } = await import("../src/lib/download-assets.mjs");
+
+  const config = [
+    { name: "Size=24", id: "1:1" },
+    { name: "arrow", id: "1:2" },
+    { name: "Size=24", id: "1:3" },
+    { name: "size 24", id: "1:4" },
+  ];
+
+  it("assigns deterministic unique file names to every component", () => {
+    expect(planFiles(config, "svg").map((item) => item.file)).toEqual([
+      "Size24.svg",
+      "arrow.svg",
+      "Size24_2.svg",
+      "size_24.svg",
+    ]);
+  });
+
+  it("groups only names that collide on disk", () => {
+    const groups = findDuplicateNames(planFiles(config, "svg"));
+    expect(groups.map((group) => group.map((item) => item.id))).toEqual([["1:1", "1:3"]]);
+  });
+});
+
+describe("manifest", async () => {
+  const { readManifest, writeManifest, findStaleFiles, MANIFEST_FILE } = await import(
+    "../src/lib/manifest.mjs"
+  );
+  const fs = await import("node:fs/promises");
+
+  it("finds stale files case-insensitively", () => {
+    expect(findStaleFiles(["Icon.svg", "old.svg"], ["icon.svg"])).toEqual(["old.svg"]);
+  });
+
+  it("round-trips and ignores unsafe entries", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "fiado-"));
+    expect(await readManifest(dir)).toEqual([]);
+
+    await writeManifest(dir, ["b.svg", "a.svg", "a.svg"]);
+    expect(await readManifest(dir)).toEqual(["a.svg", "b.svg"]);
+
+    await fs.writeFile(
+      path.join(dir, MANIFEST_FILE),
+      JSON.stringify({ files: ["ok.svg", "../escape.svg", "/etc/passwd", ".env", 3] })
+    );
+    expect(await readManifest(dir)).toEqual(["ok.svg"]);
+
+    await fs.rm(dir, { recursive: true });
+  });
+});
+
+describe("downloadAssets partial failure", async () => {
+  const { downloadAssets } = await import("../src/lib/download-assets.mjs");
+  const fs = await import("node:fs/promises");
+
+  it("downloads every good asset, then rejects listing the failures", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "fiado-"));
+    vi.stubGlobal("fetch", async (url) =>
+      url.endsWith("/missing")
+        ? new Response("", { status: 404 })
+        : new Response("<svg/>", { status: 200 })
+    );
+
+    await expect(
+      downloadAssets(
+        [
+          { name: "a", id: "1:1", downloadLink: "https://x/a" },
+          { name: "gone", id: "1:2", downloadLink: "https://x/missing" },
+          { name: "norender", id: "1:3" },
+          { name: "b", id: "1:4", downloadLink: "https://x/b" },
+        ],
+        dir,
+        "svg"
+      )
+    ).rejects.toThrow(/2 of 4 assets failed to download:[\s\S]*gone \(HTTP 404\)[\s\S]*norender/);
+
+    expect((await fs.readdir(dir)).sort()).toEqual(["a.svg", "b.svg"]);
+
+    vi.unstubAllGlobals();
+    await fs.rm(dir, { recursive: true });
+  });
+});

@@ -3,6 +3,7 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import chalk from "chalk";
 import init, { parseArgs } from "./init.mjs";
 
 /**
@@ -22,7 +23,12 @@ const isMain = () => {
 };
 
 if (isMain()) {
-  await init({}, parseArgs(process.argv));
+  try {
+    await init({}, parseArgs(process.argv));
+  } catch (err) {
+    console.error(chalk.red(err instanceof Error ? err.message : String(err)));
+    process.exitCode = 1;
+  }
 }
 
 export default init;

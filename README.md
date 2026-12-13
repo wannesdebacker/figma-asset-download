@@ -44,6 +44,33 @@ fiado --accessToken YOUR_ACCESS_TOKEN --fileId YOUR_FILE_ID --directory ./assets
 | `--customLogo`  | String with custom logo (like ascii art)                                  | Fiado    |
 | `--hideLogo`    | Hide logo                                                                 | `false`  |
 | `--pattern`     | Regex pattern to filter component names (e.g., ^logo-).                   | `null`   |
+| `--batchSize`   | Number of components per Figma image request.                             | `8`      |
+| `--clean`       | Remove files from a previous run that are no longer in Figma.             | `false`  |
+
+### Failed downloads
+
+If Figma can't render a component or a download fails, fiado still downloads every
+other asset, then exits with code 1 (or rejects, when used programmatically) and lists
+what failed, so CI never silently ships an incomplete set.
+
+### Keeping the directory in sync (`--clean`)
+
+By default fiado only adds and overwrites files; it never deletes anything. Assets
+removed or renamed in Figma stay in the directory.
+
+With `--clean`, fiado records the files it wrote in `.fiado-manifest.json` and, on the
+next `--clean` run, removes files from that list that Figma no longer produces.
+Files fiado didn't write are never touched, so it's safe to point it at a folder that
+contains other files. The first `--clean` run only creates the manifest.
+
+Nothing is removed when a run has failed downloads or found no components at all.
+Combine with `--dryRun` to preview what would be removed.
+
+### Duplicate component names
+
+Components that end up with the same file name are saved with a numeric suffix
+(`icon.svg`, `icon_2.svg`, ...) instead of overwriting each other, and fiado prints a
+warning listing them. Rename them in Figma for stable file names.
 
 ### Using It Programmatically
 

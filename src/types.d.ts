@@ -8,6 +8,7 @@ export interface UserInput {
   hideLogo?: boolean;
   pattern?: string;
   batchSize?: number;
+  clean?: boolean;
 }
 
 export interface Config {
@@ -20,6 +21,7 @@ export interface Config {
   hideLogo: boolean;
   pattern: string;
   batchSize?: number;
+  clean?: boolean;
 }
 
 export type Argv = Partial<Config>;

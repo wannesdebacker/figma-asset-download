@@ -6,6 +6,9 @@ import {
   logo,
   downloadAssets,
   resolveDirectory,
+  planFiles,
+  readManifest,
+  findStaleFiles,
 } from "./lib/index.mjs";
 import { log, time, timeEnd } from "./helpers/index.js";
 import yargs from "yargs/yargs";
@@ -67,6 +70,13 @@ export const parseArgs = (rawArgv) =>
       default: false,
       description: "Hide the logo",
     })
+    .option("clean", {
+      alias: "c",
+      type: "boolean",
+      default: false,
+      description:
+        "Remove files from a previous run that are no longer in Figma (only files fiado wrote)",
+    })
     .option("pattern", {
       alias: "p",
       type: "string",
@@ -85,6 +95,7 @@ const init = async (config = {}, argv = parseArgs()) => {
   const dryRun = config.dryRun ?? argv.dryRun;
   const customLogo = config.customLogo ?? argv.customLogo;
   const hideLogo = config.hideLogo ?? argv.hideLogo;
+  const clean = config.clean ?? argv.clean ?? false;
 
   if (!hideLogo) {
     log(customLogo ?? logo);
@@ -118,6 +129,16 @@ const init = async (config = {}, argv = parseArgs()) => {
   if (dryRun) {
     log("Dry run enabled, skipping download");
 
+    if (clean) {
+      const planned = planFiles(assetConfig, fileType).map((item) => item.file);
+      const stale = findStaleFiles(await readManifest(resolvedDirectory), planned);
+      log(
+        stale.length > 0
+          ? `--clean would remove:\n${stale.map((file) => `  - ${file}`).join("\n")}`
+          : "--clean would not remove any files"
+      );
+    }
+
     await fs.writeFile(
       path.join(resolvedDirectory, "config.json"),
       JSON.stringify(assetConfig, null, 2),
@@ -128,7 +149,7 @@ const init = async (config = {}, argv = parseArgs()) => {
     return;
   }
 
-  await downloadAssets(assetConfig, resolvedDirectory, fileType);
+  await downloadAssets(assetConfig, resolvedDirectory, fileType, { clean });
 
   timeEnd("Figma Asset Download");
 };
