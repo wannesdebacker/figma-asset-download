@@ -19,25 +19,27 @@ export const sanitizeFileName = (name) => {
 };
 
 /**
- * Build a file name that is non-empty and unique within this run, so
- * components sharing a name (e.g. variants) don't overwrite each other.
+ * Pick a file name that is non-empty and not yet in `used`, so components
+ * sharing a name (e.g. variants) don't overwrite each other. Pure: the caller
+ * records the result. Comparison is case-insensitive for macOS/Windows.
  * @param {string} name
  * @param {string} id
- * @param {Set<string>} used - lower-cased names already taken (case-insensitive FS safe)
+ * @param {ReadonlySet<string>} used - lower-cased names already taken
  * @returns {string}
  */
 export const uniqueFileName = (name, id, used) => {
-  const base = sanitizeFileName(name) || sanitizeFileName(`component_${id.replace(/:/g, "-")}`);
+  const base =
+    sanitizeFileName(name) ||
+    sanitizeFileName(`component_${id.replace(/:/g, "-")}`);
 
-  let candidate = base;
-  let counter = 2;
+  /** @param {number} n @returns {string} */
+  const candidate = (n) => (n === 1 ? base : `${base}_${n}`);
 
-  while (used.has(candidate.toLowerCase())) {
-    candidate = `${base}_${counter++}`;
-  }
+  /** @param {number} n @returns {string} */
+  const firstFree = (n) =>
+    used.has(candidate(n).toLowerCase()) ? firstFree(n + 1) : candidate(n);
 
-  used.add(candidate.toLowerCase());
-  return candidate;
+  return firstFree(1);
 };
 
 /**
@@ -60,9 +62,7 @@ export const downloadAssets = async (config, directory, fileType) => {
     await fs.mkdir(directory, { recursive: true });
 
     // Process downloads serially to respect rate limits
-    for (let i = 0; i < config.length; i++) {
-      const { name, id, downloadLink } = config[i];
-
+    for (const [i, { name, id, downloadLink }] of config.entries()) {
       spinner.text = `Downloading assets from Figma (${i + 1}/${config.length}): ${name}`;
 
       // Figma returns null for nodes it failed to render; skip, don't abort
@@ -80,6 +80,7 @@ export const downloadAssets = async (config, directory, fileType) => {
 
       const buffer = Buffer.from(await response.arrayBuffer());
       const fileName = uniqueFileName(name, id, usedNames);
+      usedNames.add(fileName.toLowerCase());
 
       await fs.writeFile(path.join(directory, `${fileName}.${fileType}`), buffer);
     }

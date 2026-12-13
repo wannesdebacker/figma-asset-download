@@ -36,26 +36,30 @@ const toRegExp = (pattern) => {
  * @param {string | RegExp | null} [pattern]
  * @returns {AssetConfig[]}
  */
-export const findComponents = (node, components = [], pattern) => {
-  const regex = toRegExp(pattern);
+export const findComponents = (node, components = [], pattern) => [
+  ...components,
+  ...collectComponents(node, toRegExp(pattern)),
+];
 
-  /** @param {FigmaNode} current */
-  const walk = (current) => {
-    if (
-      current.type === "COMPONENT" &&
-      current.name &&
-      current.id &&
-      (!regex || regex.test(current.name))
-    ) {
-      components.push({ name: current.name, id: current.id });
-    }
+/**
+ * Pure depth-first collection of matching COMPONENT nodes.
+ * @param {FigmaNode} node
+ * @param {RegExp | null} regex
+ * @returns {AssetConfig[]}
+ */
+const collectComponents = (node, regex) => {
+  const self =
+    node.type === "COMPONENT" &&
+    node.name &&
+    node.id &&
+    (!regex || regex.test(node.name))
+      ? [{ name: node.name, id: node.id }]
+      : [];
 
-    current.children?.forEach(walk);
-  };
-
-  walk(node);
-
-  return components;
+  return [
+    ...self,
+    ...(node.children ?? []).flatMap((child) => collectComponents(child, regex)),
+  ];
 };
 
 /**
@@ -67,11 +71,8 @@ export const findComponents = (node, components = [], pattern) => {
 export const getPageObject = (document, pattern) => {
   try {
     const regex = toRegExp(pattern);
-    const components = /** @type {AssetConfig[]} */ ([]);
 
-    document.children.forEach((page) => findComponents(page, components, regex));
-
-    return components;
+    return document.children.flatMap((page) => collectComponents(page, regex));
   } catch (err) {
     throw new Error(
       `Something went wrong while creating asset config: ${
@@ -160,15 +161,18 @@ export const enrichData = async (
         ? batchSize
         : DEFAULT_BATCH_SIZE;
 
-    /** @type {Record<string, string | null>} */
-    const images = {};
+    const batches = Array.from(
+      { length: Math.ceil(data.length / size) },
+      (_, i) => data.slice(i * size, (i + 1) * size)
+    );
 
-    // Request images in batches to avoid overly long URLs and render timeouts
-    for (let i = 0; i < data.length; i += size) {
-      const ids = data
-        .slice(i, i + size)
-        .map((item) => encodeURIComponent(item.id))
-        .join(",");
+    /** @type {Record<string, string | null>[]} */
+    const results = [];
+
+    // Sequential on purpose: one request at a time keeps us under rate limits
+    // and avoids overly long URLs / render timeouts on large files
+    for (const batch of batches) {
+      const ids = batch.map((item) => encodeURIComponent(item.id)).join(",");
 
       const response = await figmaApi(
         accessToken,
@@ -179,8 +183,10 @@ export const enrichData = async (
         throw new Error(String(response.err));
       }
 
-      Object.assign(images, response.images ?? {});
+      results.push(response.images ?? {});
     }
+
+    const images = Object.assign({}, ...results);
 
     return data.map((item) => ({
       ...item,

@@ -329,9 +329,20 @@ describe("uniqueFileName", async () => {
 
   it("suffixes duplicate names instead of overwriting", () => {
     const used = new Set();
-    expect(uniqueFileName("Size=24", "1:1", used)).toBe("Size24");
-    expect(uniqueFileName("Size=24", "1:2", used)).toBe("Size24_2");
-    expect(uniqueFileName("size=24", "1:3", used)).toBe("size24_3");
+    const take = (name, id) => {
+      const fileName = uniqueFileName(name, id, used);
+      used.add(fileName.toLowerCase());
+      return fileName;
+    };
+    expect(take("Size=24", "1:1")).toBe("Size24");
+    expect(take("Size=24", "1:2")).toBe("Size24_2");
+    expect(take("size=24", "1:3")).toBe("size24_3");
+  });
+
+  it("does not mutate the set of used names", () => {
+    const used = new Set(["icon"]);
+    expect(uniqueFileName("icon", "1:1", used)).toBe("icon_2");
+    expect([...used]).toEqual(["icon"]);
   });
 
   it("falls back to the node id when the name sanitizes to nothing", () => {
