@@ -13,66 +13,75 @@ import { hideBin } from "yargs/helpers";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-/** @type {import('./types.d').Argv} */
-const argv = yargs(hideBin(process.argv))
-  .option("directory", {
-    alias: "dir",
-    type: "string",
-    description: "Directory to save the assets",
-  })
-  .option("dryRun", {
-    alias: "d",
-    type: "boolean",
-    default: false,
-    description: "Run the script without downloading the assets",
-  })
-  .option("batchSize", {
-    alias: "b",
-    type: "number",
-    default: 8,
-  })
-  .option("accessToken", {
-    alias: "a",
-    type: "string",
-    description: "Figma access token",
-  })
-  .option("fileId", {
-    alias: "f",
-    type: "string",
-    description: "Figma file ID",
-  })
-  .option("fileType", {
-    alias: "e",
-    type: "string",
-    choices: ["svg", "png"],
-    description: "File type for the assets",
-    default: "svg",
-  })
-  .option("customLogo", {
-    alias: "l",
-    type: "string",
-    description: "Custom logo to display",
-  })
-  .option("hideLogo", {
-    alias: "hl",
-    type: "boolean",
-    default: false,
-    description: "Hide the logo",
-  })
-  .option("pattern", {
-    alias: "p",
-    type: "string",
-    description: "Pattern to filter components (optional, e.g., ^icon-)",
-  })
-  .alias("h", "help")
-  .help()
-  .parseSync();
+/**
+ * Parse CLI arguments. Pass `process.argv` from the CLI entry point; when
+ * called with no argument it only returns the option defaults, so importing
+ * fiado as a library never reads (or exits on) the host process's arguments.
+ * @param {string[]} [rawArgv]
+ * @returns {import('./types.d').Argv}
+ */
+export const parseArgs = (rawArgv) =>
+  yargs(rawArgv ? hideBin(rawArgv) : [])
+    .option("directory", {
+      alias: "dir",
+      type: "string",
+      description: "Directory to save the assets",
+    })
+    .option("dryRun", {
+      alias: "d",
+      type: "boolean",
+      default: false,
+      description: "Run the script without downloading the assets",
+    })
+    .option("batchSize", {
+      alias: "b",
+      type: "number",
+      default: 8,
+      description: "Number of components per Figma image request",
+    })
+    .option("accessToken", {
+      alias: "a",
+      type: "string",
+      description: "Figma access token",
+    })
+    .option("fileId", {
+      alias: "f",
+      type: "string",
+      description: "Figma file ID",
+    })
+    .option("fileType", {
+      alias: "e",
+      type: "string",
+      choices: ["svg", "png"],
+      description: "File type for the assets",
+      default: "svg",
+    })
+    .option("customLogo", {
+      alias: "l",
+      type: "string",
+      description: "Custom logo to display",
+    })
+    .option("hideLogo", {
+      alias: "hl",
+      type: "boolean",
+      default: false,
+      description: "Hide the logo",
+    })
+    .option("pattern", {
+      alias: "p",
+      type: "string",
+      description: "Pattern to filter components (optional, e.g., ^icon-)",
+    })
+    .alias("h", "help")
+    .help()
+    .parseSync();
 
 /**
  * @param {import('./types.d').Argv} config
+ * @param {import('./types.d').Argv} [argv] - parsed CLI args (defaults only when omitted)
  * @returns {Promise<void>}
  */
-const init = async (config = {}) => {
+const init = async (config = {}, argv = parseArgs()) => {
   const dryRun = config.dryRun ?? argv.dryRun;
   const customLogo = config.customLogo ?? argv.customLogo;
   const hideLogo = config.hideLogo ?? argv.hideLogo;
@@ -85,7 +94,6 @@ const init = async (config = {}) => {
     await getUserConfig({
       ...argv,
       ...config,
-      ...process.env,
     })
   );
 
@@ -116,6 +124,7 @@ const init = async (config = {}) => {
       "utf-8"
     );
 
+    timeEnd("Figma Asset Download");
     return;
   }
 

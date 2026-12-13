@@ -10,50 +10,68 @@ import ora from "ora";
  * @typedef {import('../types.d').Config} UserConfig
  */
 
+const DEFAULT_BATCH_SIZE = 8;
+
+/**
+ * Compile a user-supplied pattern once, with a clear error for invalid input.
+ * @param {string | RegExp | null | undefined} pattern
+ * @returns {RegExp | null}
+ */
+const toRegExp = (pattern) => {
+  if (!pattern) return null;
+  if (pattern instanceof RegExp) return pattern;
+  try {
+    return new RegExp(pattern, "i");
+  } catch (err) {
+    throw new Error(
+      `Invalid pattern "${pattern}": ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err }
+    );
+  }
+};
+
 /**
  * @param {FigmaNode} node
  * @param {AssetConfig[]} components
- * @param {string} pattern
+ * @param {string | RegExp | null} [pattern]
  * @returns {AssetConfig[]}
  */
 export const findComponents = (node, components = [], pattern) => {
-  if (
-    node.type === "COMPONENT" &&
-    node.name &&
-    node.id &&
-    (!pattern || new RegExp(pattern, "i").test(node.name))
-  ) {
-    components.push({ name: node.name, id: node.id });
-  }
+  const regex = toRegExp(pattern);
 
-  if (node.children) {
-    node.children.forEach((child) =>
-      findComponents(child, components, pattern)
-    );
-  }
+  /** @param {FigmaNode} current */
+  const walk = (current) => {
+    if (
+      current.type === "COMPONENT" &&
+      current.name &&
+      current.id &&
+      (!regex || regex.test(current.name))
+    ) {
+      components.push({ name: current.name, id: current.id });
+    }
+
+    current.children?.forEach(walk);
+  };
+
+  walk(node);
 
   return components;
 };
 
 /**
  * @param {{ children: FigmaNode[] }} document
- * @param {string} pattern
+ * @param {string | RegExp | null} [pattern]
  * @returns {AssetConfig[]}
  * @throws {Error}
  */
 export const getPageObject = (document, pattern) => {
   try {
-    return document.children.reduce(
-      /**
-       * @param {AssetConfig[]} allComponents
-       * @param {FigmaNode} file
-       * @returns {AssetConfig[]}
-       */
-      (allComponents, file) => {
-        return allComponents.concat(findComponents(file, [], pattern));
-      },
-      []
-    );
+    const regex = toRegExp(pattern);
+    const components = /** @type {AssetConfig[]} */ ([]);
+
+    document.children.forEach((page) => findComponents(page, components, regex));
+
+    return components;
   } catch (err) {
     throw new Error(
       `Something went wrong while creating asset config: ${
@@ -73,13 +91,16 @@ export const getAssetConfig = async (userConfig) => {
   const spinner = ora("Getting asset configuration").start();
 
   try {
-    const { accessToken, fileId, fileType, pattern } = userConfig;
+    const { accessToken, fileId, fileType, pattern, batchSize } = userConfig;
 
     if (!accessToken || !fileId) {
       throw new Error("Please provide an access token and file ID");
     }
 
-    const rawData = await figmaApi(accessToken, `files/${fileId}`);
+    const rawData = await figmaApi(
+      accessToken,
+      `files/${encodeURIComponent(fileId)}`
+    );
 
     if (!rawData.document) {
       throw new Error("Document not found");
@@ -87,9 +108,19 @@ export const getAssetConfig = async (userConfig) => {
 
     const data = getPageObject(rawData.document, pattern);
 
+    spinner.text = `Fetching download links for ${data.length} components`;
+
+    const enriched = await enrichData(
+      data,
+      accessToken,
+      fileId,
+      fileType,
+      batchSize
+    );
+
     spinner.succeed("Successfully fetched asset configuration");
 
-    return await enrichData(data, accessToken, fileId, fileType);
+    return enriched;
   } catch (err) {
     spinner.fail("Something went wrong during getting asset configuration");
 
@@ -107,25 +138,53 @@ export const getAssetConfig = async (userConfig) => {
  * @param {string} accessToken
  * @param {string} fileId
  * @param {string} fileType
+ * @param {number} [batchSize]
  * @returns {Promise<AssetConfig[]>}
  * @throws {Error}
  */
-export const enrichData = async (data, accessToken, fileId, fileType) => {
+export const enrichData = async (
+  data,
+  accessToken,
+  fileId,
+  fileType,
+  batchSize = DEFAULT_BATCH_SIZE
+) => {
   try {
-    const ids = data.map((item) => item.id).join(",");
-
-    if (!ids) {
+    if (data.length === 0) {
       console.warn("No matching components found. Skipping enrichment step.");
       return [];
     }
-    const response = await figmaApi(
-      accessToken,
-      `images/${fileId}?ids=${ids}&format=${fileType}`
-    );
+
+    const size =
+      Number.isInteger(batchSize) && batchSize > 0
+        ? batchSize
+        : DEFAULT_BATCH_SIZE;
+
+    /** @type {Record<string, string | null>} */
+    const images = {};
+
+    // Request images in batches to avoid overly long URLs and render timeouts
+    for (let i = 0; i < data.length; i += size) {
+      const ids = data
+        .slice(i, i + size)
+        .map((item) => encodeURIComponent(item.id))
+        .join(",");
+
+      const response = await figmaApi(
+        accessToken,
+        `images/${encodeURIComponent(fileId)}?ids=${ids}&format=${encodeURIComponent(fileType)}`
+      );
+
+      if (response.err) {
+        throw new Error(String(response.err));
+      }
+
+      Object.assign(images, response.images ?? {});
+    }
 
     return data.map((item) => ({
       ...item,
-      downloadLink: response.images[item.id],
+      downloadLink: images[item.id] ?? undefined,
     }));
   } catch (err) {
     throw new Error(

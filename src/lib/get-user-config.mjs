@@ -23,6 +23,7 @@ export const getUserConfig = async (args) => {
       directory,
       fileType,
       pattern,
+      batchSize,
     } = args;
 
     const envAccessToken = process.env.FIGMA_ASSET_TOKEN || null;
@@ -51,7 +52,7 @@ export const getUserConfig = async (args) => {
         type: "input",
         name: "directory",
         message: "What's the directory to save the assets?",
-        default: "./dist",
+        initial: "./dist",
       });
     }
 
@@ -68,6 +69,7 @@ export const getUserConfig = async (args) => {
       directory: directory || answers.directory,
       fileType,
       pattern,
+      batchSize,
     };
   } catch (err) {
     if (err instanceof Error) {

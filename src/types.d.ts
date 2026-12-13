@@ -7,6 +7,7 @@ export interface UserInput {
   customLogo?: string;
   hideLogo?: boolean;
   pattern?: string;
+  batchSize?: number;
 }
 
 export interface Config {
@@ -18,11 +19,10 @@ export interface Config {
   customLogo: string;
   hideLogo: boolean;
   pattern: string;
-}
-
-export interface Argv extends Partial<Config> {
   batchSize?: number;
 }
+
+export type Argv = Partial<Config>;
 
 export interface FigmaNode {
   type: string;
