@@ -181,4 +181,4 @@ The --pattern option takes a regular expression (regex) to filter component name
 
 ## License
 
-This project is licensed under the ISC License.
+This project is licensed under the [BSD 3-Clause License](LICENSE).
